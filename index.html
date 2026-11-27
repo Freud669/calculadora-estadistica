@@ -111,6 +111,12 @@ details{margin-top:18px;border:1px solid var(--line);border-radius:8px;padding:0
 details summary{cursor:pointer;color:var(--accent);font-size:13px;font-weight:700;padding:10px 0}
 details[open]{padding-bottom:12px}
 p{color:var(--ink2)}
+.ficha{border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:8px;padding:14px 16px;background:var(--field);margin:14px 0}
+.ficha .fh{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:8px}
+.ficha .fh b{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--accent)}
+.ficha dl{display:grid;grid-template-columns:max-content 1fr;gap:5px 14px;margin:0;font-size:13.5px}
+.ficha dt{font-weight:600;color:var(--muted)}.ficha dd{margin:0;color:var(--ink)}
+.si{color:var(--bad);font-weight:700}.no{color:var(--ok);font-weight:700}
 .foot{border-top:1px solid var(--line);padding:16px 0 30px;font-size:12px;color:var(--muted);display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
 @media (max-width:980px){.grid{grid-template-columns:1fr}.grid>.card:first-child{position:static;max-height:none}}
 @media (max-width:640px){.wrap{padding:0 14px}.barmeta{display:none}.ph{grid-template-columns:1fr}.ph .eyebrow{display:none}}
@@ -493,7 +499,26 @@ function runAnova(){guard(()=>{
  const xmaxF=Math.max(Fc*1.8,4,Math.min(F*1.12,Fc*5));
  const fplot=densityPlot({pdf:x=>fPDF(x,gl1,gl2),xmin:0,xmax:xmaxF,regions:[[Fc,Infinity]],stat:F,statLabel:'F',xlabel:`F (gl = ${gl1}, ${gl2})`});
  const gs=G.map(g=>`<tr><td>${esc(g.name)}</td><td>${g.n}</td><td>${f(sum(g.x))}</td><td>${f(g.m)}</td><td>${f(g.v)}</td><td>${f(Math.sqrt(g.v))}</td></tr>`).join('');
+ // LSD de Fisher: comparaciones por pares
+ const tL=tInv(1-a/2,gl2),pairs=[];
+ for(let i=0;i<k;i++)for(let j=i+1;j<k;j++){const A=G[i],B=G[j],d=A.m-B.m,se=Math.sqrt(CMD*(1/A.n+1/B.n)),t=d/se,pp=Math.min(1,2*tUpper(Math.abs(t),gl2)),lsd=tL*se;pairs.push({A,B,d,se,t,pp,lsd,sig:Math.abs(d)>lsd});}
+ const lsdRows=pairs.map(q=>`<tr><td>${esc(q.A.name)} vs ${esc(q.B.name)}</td><td>${f(q.d)}</td><td>${f(q.lsd)}</td><td>${f(q.t,4)}</td><td>${pv(q.pp)}</td><td>${q.sig?'<span class="si">Sí</span>':'<span class="no">No</span>'}</td></tr>`).join('');
+ const sigPairs=pairs.filter(q=>q.sig).map(q=>`${esc(q.A.name)} – ${esc(q.B.name)}`);
+ const lsdTxt=!rej?'Como el ANOVA no es significativo, las comparaciones LSD se muestran solo como referencia.':sigPairs.length?`Pares con medias significativamente diferentes: <b>${sigPairs.join(', ')}</b>.`:'Ningún par de grupos difiere significativamente según LSD.';
+ // tabla F de Fisher
+ const fRows=[0.10,0.05,0.025,0.01,0.005].map(x=>{const c=fInv(1-x,gl1,gl2);return`<tr><td>${x}${Math.abs(x-a)<1e-12?' ← α elegido':''}</td><td>${f(c,4)}</td><td>${F>c?'<span class="si">Se rechaza H₀</span>':'<span class="no">No se rechaza</span>'}</td></tr>`;}).join('');
+ // ficha de resumen
+ const best=G.reduce((m,g)=>g.m>m.m?g:m,G[0]),worst=G.reduce((m,g)=>g.m<m.m?g:m,G[0]);
+ const fichaTxt=`FICHA ANOVA DE UN FACTOR\nH0: ${G.map((_,i)=>'μ'+(i+1)).join(' = ')}\nH1: al menos una media es diferente\nα = ${f(a)}   k = ${k}   N = ${N}\nF = ${f(F,4)}   F crítica = ${f(Fc,4)}   gl = (${gl1}, ${gl2})\np ${pEq(p)}\nDecisión: ${rej?'Se rechaza H0':'No se rechaza H0'}\nMedia mayor: ${best.name} (${f(best.m)})   Media menor: ${worst.name} (${f(worst.m)})${rej&&sigPairs.length?`\nLSD de Fisher (diferencias significativas): ${pairs.filter(q=>q.sig).map(q=>q.A.name+' – '+q.B.name).join(', ')}`:''}`;
+ const ficha=`<div class="ficha"><div class="fh"><b>Ficha de resultados</b><button class="ghost" id="a-copy">Copiar ficha</button></div><dl>
+  <dt>Hipótesis</dt><dd>H₀: ${G.map((_,i)=>'μ'+(i+1)).join(' = ')} &nbsp;·&nbsp; H₁: al menos una media es diferente</dd>
+  <dt>Datos</dt><dd>k = ${k} grupos, N = ${N} observaciones, α = ${f(a)}</dd>
+  <dt>Estadístico</dt><dd>F = ${f(F,4)} con gl = (${gl1}, ${gl2}); F crítica = ${f(Fc,4)}; p ${pEq(p)}</dd>
+  <dt>Decisión</dt><dd>${rej?'<span class="si">Se rechaza H₀</span>':'<span class="no">No se rechaza H₀</span>'}</dd>
+  <dt>Medias</dt><dd>Mayor: ${esc(best.name)} (${f(best.m)}) · Menor: ${esc(worst.name)} (${f(worst.m)})</dd>
+  <dt>LSD de Fisher</dt><dd>${lsdTxt}</dd></dl></div>`;
  $('#r-anova').innerHTML=`<h2>Resultados del análisis</h2><div class="kpis">${kpi('F calculada',f(F,4),'main')}${kpi('Valor p',pv(p))}${kpi('F crítica',f(Fc,4))}${kpi('Grupos k / Datos N',`${k} / ${N}`)}</div>
+ ${ficha}
  <div class="verdict ${rej?'rej':'acc'}"><b>${rej?'Se rechaza H₀.':'No se rechaza H₀.'}</b> F = ${f(F,4)} ${rej?'>':'≤'} F crítica = ${f(Fc,4)} (p ${pEq(p)}). ${rej?'Al menos una media de grupo es significativamente diferente de las demás.':'No hay evidencia suficiente de que las medias de los grupos difieran.'}</div>
  <h3>Tabla ANOVA</h3><div class="tw"><table><tr><th>Fuente de variación</th><th>SC</th><th>gl</th><th>CM</th><th>F</th><th>p</th><th>F crítica</th></tr>
  <tr><td>Entre grupos (tratamientos)</td><td>${f(SCE)}</td><td>${gl1}</td><td>${f(CME)}</td><td>${f(F,4)}</td><td>${pv(p)}</td><td>${f(Fc,4)}</td></tr>
@@ -501,8 +526,13 @@ function runAnova(){guard(()=>{
  <tr><td><b>Total</b></td><td><b>${f(SCT)}</b></td><td><b>${N-1}</b></td><td></td><td></td><td></td><td></td></tr></table></div>
  <h3>Resumen por grupo</h3><div class="tw"><table><tr><th>Grupo</th><th>n</th><th>Suma</th><th>Media</th><th>Varianza</th><th>Desv. est.</th></tr>${gs}</table></div>
  <h3>Datos por grupo</h3>${P.svg()}${legend([['var(--pt)','Observación'],['var(--ink)','Media del grupo',1],['var(--pt2)',`Media general = ${f(gm)}`,1]])}
- <h3>Distribución F</h3>${fplot}${legend([['var(--rej)','Región de rechazo (área = α)'],['var(--pt2)','F calculada',1]])}
+ <h3>Prueba LSD de Fisher (comparaciones por pares)</h3><div class="tw"><table><tr><th>Comparación</th><th>Diferencia x̄ᵢ − x̄ⱼ</th><th>LSD</th><th>t</th><th>p</th><th>¿Significativa?</th></tr>${lsdRows}</table></div>
+ <p class="hint">${lsdTxt.replace(/<\/?b>/g,'')} LSD = t(1 − α/2, ${gl2}) · √[CM dentro · (1/nᵢ + 1/nⱼ)], con t = ${f(tL,4)}. Un par es diferente si |x̄ᵢ − x̄ⱼ| &gt; LSD.</p>
+ <h3>Distribución F de Fisher</h3>${fplot}${legend([['var(--rej)','Región de rechazo (área = α)'],['var(--pt2)','F calculada',1]])}
+ <h3>Tabla F de Fisher para gl = (${gl1}, ${gl2})</h3><div class="tw"><table><tr><th>α</th><th>F crítica</th><th>Con F = ${f(F,3)}</th></tr>${fRows}</table></div>
  <h3>Desarrollo</h3><div class="formula">Media general x̿ = ${f(gm)}\nSC entre = Σ nᵢ(x̄ᵢ − x̿)² = ${f(SCE)}\nSC dentro = ΣΣ (xᵢⱼ − x̄ᵢ)² = ${f(SCD)}\nCM entre = SC entre / (k − 1) = ${f(SCE)} / ${gl1} = ${f(CME)}\nCM dentro = SC dentro / (N − k) = ${f(SCD)} / ${gl2} = ${f(CMD)}\nF = CM entre / CM dentro = ${f(F,4)}</div>`;
+ $('#a-copy').onclick=()=>{const b=$('#a-copy');const done=()=>{b.textContent='¡Copiada!';setTimeout(()=>b.textContent='Copiar ficha',1500);};
+  try{navigator.clipboard.writeText(fichaTxt).then(done,()=>{prompt('Copia la ficha:',fichaTxt);});}catch(_){prompt('Copia la ficha:',fichaTxt);}};
 },'#r-anova');}
 $('#p-anova').addEventListener('input',runAnova);
 $('#a-add').onclick=()=>{addGroup(`Grupo ${$$('#a-groups .group').length+1}`,'');runAnova();};
